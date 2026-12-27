@@ -1,0 +1,68 @@
+cmake_minimum_required(VERSION 3.24)
+project(ChromaticCipher VERSION 2.0 LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+option(CHROMATIC_CIPHER_GAME "Build the OpenGL game" ON)
+if(MSVC)
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
+elseif(MINGW)
+    add_link_options(-static)
+endif()
+
+# 无窗口光学与关卡库。
+add_library(optics src/optics.cpp)
+target_include_directories(optics PUBLIC src)
+add_library(game src/game.cpp)
+target_link_libraries(game PUBLIC optics)
+if(NOT CHROMATIC_CIPHER_GAME)
+    return()
+endif()
+
+# 依赖随源码分发，使用已装好的编译器可离线生成游戏。
+set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+add_subdirectory(third_party/glfw)
+set(ui third_party/imgui)
+add_library(imgui STATIC
+    ${ui}/imgui.cpp ${ui}/imgui_draw.cpp ${ui}/imgui_widgets.cpp ${ui}/imgui_tables.cpp
+    ${ui}/backends/imgui_impl_glfw.cpp ${ui}/backends/imgui_impl_opengl3.cpp)
+target_include_directories(imgui PUBLIC ${ui} ${ui}/backends)
+target_link_libraries(imgui PUBLIC glfw ${CMAKE_DL_LIBS})
+target_compile_definitions(imgui PUBLIC GLFW_INCLUDE_NONE)
+
+add_library(scene src/bvh.cpp src/mesh.cpp src/interior.cpp src/instruments.cpp src/render.cpp src/beams.cpp)
+target_link_libraries(scene PUBLIC game imgui)
+target_include_directories(scene PUBLIC third_party/glm third_party/glfw/deps third_party)
+add_custom_target(copy_shaders ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/shaders" "${CMAKE_CURRENT_BINARY_DIR}/shaders"
+    VERBATIM)
+
+# 仅保留 UI 文本的非 ASCII 字形，避免为整套中文字库创建大纹理。
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/hud.cpp)
+file(READ src/hud.cpp labels)
+string(REGEX REPLACE "[ -~]" "" labels "${labels}")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/glyphs.hpp" CONTENT
+    "static const char* hudGlyphs = R\"labels(${labels})labels\";\n")
+add_executable(ChromaticCipher src/main.cpp src/input.cpp src/hud.cpp)
+set_target_properties(ChromaticCipher PROPERTIES OUTPUT_NAME "CHROMATIC CIPHER · 色谱密钥")
+target_include_directories(ChromaticCipher PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(ChromaticCipher PRIVATE scene)
+add_dependencies(ChromaticCipher copy_shaders)
+if(WIN32)
+    enable_language(RC)
+    target_sources(ChromaticCipher PRIVATE src/brand.rc)
+    target_link_libraries(ChromaticCipher PRIVATE imm32)
+endif()
+if(MINGW)
+    set_source_files_properties(src/brand.rc PROPERTIES COMPILE_FLAGS "--codepage=65001")
+    target_link_options(ChromaticCipher PRIVATE -mwindows)
+elseif(MSVC)
+    target_link_options(ChromaticCipher PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
+    set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT ChromaticCipher)
+endif()
+install(TARGETS ChromaticCipher RUNTIME DESTINATION .)
+install(DIRECTORY shaders DESTINATION .)
+install(FILES third_party/NOTICES.txt DESTINATION .)
+install(FILES docs/快速开始.txt DESTINATION .)

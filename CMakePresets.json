@@ -1,0 +1,11 @@
+{
+  "version": 5,
+  "configurePresets": [
+    {"name":"release","generator":"Ninja","binaryDir":"${sourceDir}/build","cacheVariables":{"CMAKE_BUILD_TYPE":"Release"}},
+    {"name":"rtx5080","generator":"Visual Studio 17 2022","architecture":"x64","binaryDir":"${sourceDir}/build-5080"}
+  ],
+  "buildPresets": [
+    {"name":"release","configurePreset":"release"},
+    {"name":"rtx5080","configurePreset":"rtx5080","configuration":"Release"}
+  ]
+}
